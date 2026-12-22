@@ -1,0 +1,1365 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mô Hình 3D Hệ Thống Bàn Trượt Hai Chiều (AS/RS Telescopic Fork)</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: #f4f6f9;
+      color: #182230;
+      user-select: none;
+    }
+    .font-mono-tech { font-family: 'JetBrains Mono', monospace; }
+    #viewport-wrap {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
+    #three-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: grab;
+      touch-action: none;
+    }
+    #three-canvas:active { cursor: grabbing; }
+
+    /* Custom range slider */
+    input[type="range"].cad-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: #dce3ec;
+      outline: none;
+    }
+    input[type="range"].cad-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #1d6b87;
+      border: 2px solid #ffffff;
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25);
+      cursor: pointer;
+      transition: transform 0.12s ease, background 0.12s ease;
+    }
+    input[type="range"].cad-slider::-webkit-slider-thumb:hover {
+      transform: scale(1.12);
+      background: #14536b;
+    }
+    input[type="range"].cad-slider::-moz-range-thumb {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #1d6b87;
+      border: 2px solid #ffffff;
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25);
+      cursor: pointer;
+    }
+
+    /* 3D projected labels */
+    .dim-label {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      background: rgba(255, 255, 255, 0.92);
+      border: 1px solid rgba(29, 107, 135, 0.35);
+      color: #123847;
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      font-family: 'JetBrains Mono', monospace;
+      white-space: nowrap;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+      transition: opacity 0.15s ease;
+    }
+    .part-dot {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 3px;
+      flex-shrink: 0;
+    }
+    /* Smooth panel scrollbar */
+    .panel-scroll::-webkit-scrollbar { width: 5px; }
+    .panel-scroll::-webkit-scrollbar-track { background: transparent; }
+    .panel-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 99px; }
+  </style>
+</head>
+<body>
+  <div id="viewport-wrap">
+    <canvas id="three-canvas"></canvas>
+
+    <!-- Projected 3D dimension callouts -->
+    <div id="dim-labels-layer" class="pointer-events-none absolute inset-0 overflow-hidden z-10"></div>
+
+    <!-- Top-left CAD Title Overlay -->
+    <div class="absolute top-3 left-3 sm:top-5 sm:left-6 z-20 pointer-events-none max-w-[65vw] sm:max-w-md">
+      <div class="bg-white/85 backdrop-blur-md border border-slate-200/80 rounded-xl px-3.5 py-2.5 shadow-sm">
+        <h1 class="text-sm sm:text-base font-bold tracking-tight text-slate-900 uppercase leading-snug">
+          Bàn Trượt Hai Chiều — Telescopic Fork
+        </h1>
+        <p id="subtitle-status" class="text-[11px] sm:text-xs text-slate-600 mt-0.5 leading-snug">
+          Tầng 2 · Đang vươn phải (+100%) · Pallet được nâng 8 mm
+        </p>
+      </div>
+    </div>
+
+    <!-- Mobile Panel Toggle Button -->
+    <button
+      id="btn-toggle-panel"
+      type="button"
+      class="fixed top-3 right-3 sm:top-5 sm:right-5 z-30 flex items-center gap-1.5 bg-slate-900 text-white text-xs font-medium px-3 py-2 rounded-lg shadow-md hover:bg-slate-800 transition"
+      aria-label="Mở hoặc ẩn bảng điều khiển"
+    >
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
+      </svg>
+      <span id="toggle-panel-text">Ẩn điều khiển</span>
+    </button>
+
+    <!-- Right Control Panel -->
+    <aside
+      id="control-panel"
+      class="fixed top-14 right-3 sm:top-16 sm:right-5 bottom-16 sm:bottom-5 z-20 w-[calc(100vw-24px)] max-w-[320px] bg-white/92 backdrop-blur-md border border-slate-200/90 rounded-2xl shadow-xl flex flex-col overflow-hidden transition-all duration-200"
+    >
+      <div class="panel-scroll overflow-y-auto p-4 space-y-4 flex-1">
+        <!-- Auto Simulation Section -->
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Mô phỏng vận hành</span>
+            <span id="cycle-badge" class="text-[10px] font-mono-tech px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-medium">Thủ công</span>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <button
+              id="btn-auto-cycle"
+              type="button"
+              class="col-span-2 flex items-center justify-center gap-2 bg-[#1d6b87] hover:bg-[#15566d] text-white text-xs font-semibold py-2.5 px-3 rounded-xl shadow-sm transition"
+            >
+              <svg id="icon-play" class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+              <span id="label-auto-cycle">Chạy chu trình 2 chiều tự động</span>
+            </button>
+            <button id="btn-go-left" type="button" class="bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-medium py-2 px-2.5 rounded-lg transition">
+              ← Vươn Trái
+            </button>
+            <button id="btn-go-right" type="button" class="bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-medium py-2 px-2.5 rounded-lg transition">
+              Vươn Phải →
+            </button>
+            <button id="btn-go-home" type="button" class="bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-medium py-2 px-2.5 rounded-lg transition">
+              Về giữa (Home)
+            </button>
+            <button id="btn-ref-pose" type="button" class="bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-medium py-2 px-2.5 rounded-lg transition">
+              Khớp ảnh mẫu
+            </button>
+          </div>
+        </div>
+
+        <!-- Kinematic Sliders -->
+        <div class="space-y-3 pt-2 border-t border-slate-200/80">
+          <div>
+            <div class="flex items-center justify-between text-xs mb-1">
+              <label for="slider-stroke" class="font-semibold text-slate-700">Hành trình trượt (X)</label>
+              <span id="val-stroke" class="font-mono-tech text-[11px] font-semibold text-[#1d6b87]">+220 mm</span>
+            </div>
+            <input id="slider-stroke" type="range" min="-100" max="100" step="0.5" value="100" class="cad-slider" />
+            <div class="flex justify-between text-[10px] text-slate-400 font-mono-tech mt-0.5">
+              <span>Trái -224</span>
+              <span>Giữa 0</span>
+              <span>Phải +224</span>
+            </div>
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between text-xs mb-1">
+              <label for="slider-lift" class="font-semibold text-slate-700">Nâng trục Z (Bàn nâng)</label>
+              <span id="val-lift" class="font-mono-tech text-[11px] font-semibold text-[#1d6b87]">14.0 mm</span>
+            </div>
+            <input id="slider-lift" type="range" min="0" max="14" step="0.5" value="14" class="cad-slider" />
+            <div class="flex justify-between text-[10px] text-slate-400 font-mono-tech mt-0.5">
+              <span>Tiếp cận 0</span>
+              <span>Chạm 6</span>
+              <span>Nâng 14 mm</span>
+            </div>
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between text-xs mb-1">
+              <label for="slider-explode" class="font-semibold text-slate-700">Tách lớp lắp ráp (Exploded)</label>
+              <span id="val-explode" class="font-mono-tech text-[11px] font-semibold text-slate-600">0%</span>
+            </div>
+            <input id="slider-explode" type="range" min="0" max="100" step="1" value="0" class="cad-slider" />
+          </div>
+        </div>
+
+        <!-- Display Toggles -->
+        <div class="pt-2 border-t border-slate-200/80 space-y-2">
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">Hiển thị chi tiết</span>
+          <label class="flex items-center justify-between text-xs text-slate-700 cursor-pointer py-0.5">
+            <span>Hiện hộp hàng trên pallet</span>
+            <input id="chk-box" type="checkbox" class="w-4 h-4 accent-[#1d6b87] rounded cursor-pointer" />
+          </label>
+          <label class="flex items-center justify-between text-xs text-slate-700 cursor-pointer py-0.5">
+            <span>Hiện thanh đỡ kệ hai bên</span>
+            <input id="chk-racks" type="checkbox" checked class="w-4 h-4 accent-[#1d6b87] rounded cursor-pointer" />
+          </label>
+          <label class="flex items-center justify-between text-xs text-slate-700 cursor-pointer py-0.5">
+            <span>Hiện chú thích kích thước</span>
+            <input id="chk-dims" type="checkbox" checked class="w-4 h-4 accent-[#1d6b87] rounded cursor-pointer" />
+          </label>
+          <label class="flex items-center justify-between text-xs text-slate-700 cursor-pointer py-0.5">
+            <span>Chế độ khung dây (Wireframe)</span>
+            <input id="chk-wire" type="checkbox" class="w-4 h-4 accent-[#1d6b87] rounded cursor-pointer" />
+          </label>
+        </div>
+
+        <!-- Camera Presets -->
+        <div class="pt-2 border-t border-slate-200/80">
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block mb-2">Góc nhìn Camera</span>
+          <div class="grid grid-cols-4 gap-1.5">
+            <button id="cam-iso" type="button" class="bg-slate-900 text-white text-[11px] font-medium py-1.5 rounded-lg transition">ISO</button>
+            <button id="cam-front" type="button" class="bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-medium py-1.5 rounded-lg transition">Trước</button>
+            <button id="cam-side" type="button" class="bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-medium py-1.5 rounded-lg transition">Bên</button>
+            <button id="cam-top" type="button" class="bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-medium py-1.5 rounded-lg transition">Trên</button>
+          </div>
+        </div>
+
+        <!-- Mechanical Legend -->
+        <div class="pt-2 border-t border-slate-200/80">
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block mb-2">Kết cấu 3 tầng (Tỉ lệ 1:2)</span>
+          <ul class="space-y-1.5 text-[11px] text-slate-600">
+            <li class="flex items-center gap-2">
+              <span class="part-dot bg-[#1c2128] border border-slate-400"></span>
+              <span><strong>Tầng 0 (Đế):</strong> Nhôm 2040, NEMA 17, cảm biến Home</span>
+            </li>
+            <li class="flex items-center gap-2">
+              <span class="part-dot bg-[#2f7b96]"></span>
+              <span><strong>Tầng 1 (Trung gian):</strong> Tấm xanh, nhôm 2020, dây đai GT2</span>
+            </li>
+            <li class="flex items-center gap-2">
+              <span class="part-dot bg-[#e2e5ea] border border-slate-400"></span>
+              <span><strong>Tầng 2 (Bàn nâng):</strong> Rộng 100 mm, hành trình 2×</span>
+            </li>
+            <li class="flex items-center gap-2">
+              <span class="part-dot bg-[#9f7040]"></span>
+              <span><strong>Pallet &amp; Thanh đỡ:</strong> 180×120×6 mm, khe 150 mm</span>
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- Footer Hint -->
+      <div class="px-4 py-2 bg-slate-50 border-t border-slate-200/80 text-[10px] text-slate-500 flex items-center justify-between">
+        <span>Kéo trái: Xoay · Kéo phải: Di chuyển</span>
+        <span>Cuộn: Phóng to</span>
+      </div>
+    </aside>
+
+    <!-- Bottom-left CAD Spec Bar (matching reference layout) -->
+    <div class="absolute bottom-3 left-3 sm:bottom-5 sm:left-6 z-20 pointer-events-none max-w-[92vw] sm:max-w-2xl">
+      <div class="bg-white/85 backdrop-blur-md border border-slate-200/80 rounded-xl px-3.5 py-2 shadow-sm">
+        <div class="text-[11px] sm:text-xs font-semibold text-slate-800 font-mono-tech flex flex-wrap gap-x-2 gap-y-0.5">
+          <span>Bàn 100 mm</span>
+          <span class="text-slate-300">|</span>
+          <span>Khe 150 mm</span>
+          <span class="text-slate-300">|</span>
+          <span>Pallet 180 × 120 × 6 mm</span>
+          <span class="text-slate-300">|</span>
+          <span id="telemetry-lift">Nâng 14 mm (Pallet +8 mm)</span>
+        </div>
+        <div class="text-[10px] text-slate-500 mt-0.5 flex flex-wrap gap-x-3">
+          <span id="telemetry-stages">Tầng 1: +110 mm · Tầng 2: +220 mm</span>
+          <span>· Truyền động đai GT2 đồng bộ hai chiều</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // =========================================================================
+      // 1. SCENE, CAMERA, RENDERER SETUP (1 unit = 1 mm)
+      // =========================================================================
+      const canvas = document.getElementById('three-canvas');
+      const wrap = document.getElementById('viewport-wrap');
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0xf4f6f9);
+
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.outputEncoding = THREE.sRGBEncoding;
+
+      const camera = new THREE.PerspectiveCamera(34, 1, 5, 4000);
+
+      // Lighting — crisp technical CAD studio look
+      const hemiLight = new THREE.HemisphereLight(0xffffff, 0xcbd5e1, 0.78);
+      hemiLight.position.set(0, 400, 0);
+      scene.add(hemiLight);
+
+      const dirLight = new THREE.DirectionalLight(0xffffff, 0.85);
+      dirLight.position.set(260, 420, 320);
+      dirLight.castShadow = true;
+      dirLight.shadow.mapSize.width = 2048;
+      dirLight.shadow.mapSize.height = 2048;
+      dirLight.shadow.camera.near = 50;
+      dirLight.shadow.camera.far = 1400;
+      const d = 480;
+      dirLight.shadow.camera.left = -d;
+      dirLight.shadow.camera.right = d;
+      dirLight.shadow.camera.top = d;
+      dirLight.shadow.camera.bottom = -d;
+      dirLight.shadow.bias = -0.0005;
+      scene.add(dirLight);
+
+      const fillLight = new THREE.DirectionalLight(0xdbeafe, 0.35);
+      fillLight.position.set(-300, 180, -250);
+      scene.add(fillLight);
+
+      // Subtle floor grid & shadow receiver
+      const floorGeo = new THREE.PlaneGeometry(1800, 1800);
+      const floorMat = new THREE.ShadowMaterial({ opacity: 0.08 });
+      const floorMesh = new THREE.Mesh(floorGeo, floorMat);
+      floorMesh.rotation.x = -Math.PI / 2;
+      floorMesh.position.y = -72;
+      floorMesh.receiveShadow = true;
+      scene.add(floorMesh);
+
+      const gridHelper = new THREE.GridHelper(1200, 24, 0xcbd5e1, 0xe2e8f0);
+      gridHelper.position.y = -71.8;
+      scene.add(gridHelper);
+
+      // =========================================================================
+      // 2. SHARED MATERIALS (Matched to Reference CAD Image)
+      // =========================================================================
+      const materials = {
+        aluProfile: new THREE.MeshStandardMaterial({ color: 0xc2c8d0, metalness: 0.55, roughness: 0.32 }),
+        aluDarkSlot: new THREE.MeshStandardMaterial({ color: 0x7c8591, metalness: 0.45, roughness: 0.5 }),
+        blackBase: new THREE.MeshStandardMaterial({ color: 0x1a1e24, metalness: 0.25, roughness: 0.55 }),
+        motorBlack: new THREE.MeshStandardMaterial({ color: 0x1e2229, metalness: 0.35, roughness: 0.45 }),
+        motorSilver: new THREE.MeshStandardMaterial({ color: 0xd1d7df, metalness: 0.7, roughness: 0.25 }),
+        tealPlate: new THREE.MeshStandardMaterial({ color: 0x2e7994, metalness: 0.3, roughness: 0.38 }),
+        topPlate: new THREE.MeshStandardMaterial({ color: 0xe3e6eb, metalness: 0.2, roughness: 0.35 }),
+        pulleySilver: new THREE.MeshStandardMaterial({ color: 0xd9dfe6, metalness: 0.75, roughness: 0.22 }),
+        beltBlack: new THREE.MeshStandardMaterial({ color: 0x17191d, metalness: 0.05, roughness: 0.85 }),
+        boltSteel: new THREE.MeshStandardMaterial({ color: 0x8d96a3, metalness: 0.8, roughness: 0.25 }),
+        sensorBlue: new THREE.MeshStandardMaterial({ color: 0x2a8cd6, metalness: 0.2, roughness: 0.35 }),
+        rackSteel: new THREE.MeshStandardMaterial({ color: 0x8b95a3, metalness: 0.5, roughness: 0.38 }),
+        palletWood: new THREE.MeshStandardMaterial({ color: 0xa47443, metalness: 0.05, roughness: 0.72 }),
+        cargoBox: new THREE.MeshStandardMaterial({
+          color: 0xd6b07c,
+          metalness: 0.02,
+          roughness: 0.82,
+          transparent: true,
+          opacity: 0.9
+        }),
+        cargoTape: new THREE.MeshStandardMaterial({ color: 0xb68b52, metalness: 0.05, roughness: 0.65 })
+      };
+
+      const allTrackedMaterials = Object.values(materials);
+
+      // =========================================================================
+      // 3. PROCEDURAL CAD GEOMETRY HELPERS (True T-Slot Extrusions, Pulleys, L-Rails)
+      // =========================================================================
+
+      // Create an extruded 20x20 or 20x40 T-slot aluminum profile along the X axis
+      function createAluminumExtrusion(length, widthZ, heightY) {
+        const group = new THREE.Group();
+        const shape = new THREE.Shape();
+        const hw = widthZ / 2;
+        const hh = heightY / 2;
+        const c = 1.5; // chamfer
+
+        // Outer chamfered rectangle
+        shape.moveTo(-hw + c, -hh);
+        shape.lineTo(hw - c, -hh);
+        shape.lineTo(hw, -hh + c);
+        shape.lineTo(hw, hh - c);
+        shape.lineTo(hw - c, hh);
+        shape.lineTo(-hw + c, hh);
+        shape.lineTo(-hw, hh - c);
+        shape.lineTo(-hw, -hh + c);
+        shape.closePath();
+
+        const extrudeGeo = new THREE.ExtrudeGeometry(shape, {
+          depth: length,
+          bevelEnabled: false
+        });
+        // Rotate so extrusion runs along X axis centered at origin
+        extrudeGeo.rotateY(Math.PI / 2);
+        extrudeGeo.translate(-length / 2, 0, 0);
+
+        const body = new THREE.Mesh(extrudeGeo, materials.aluProfile);
+        body.castShadow = true;
+        body.receiveShadow = true;
+        group.add(body);
+
+        // Add dark T-slot grooves along faces for realistic extrusion look
+        const slotWidth = 5.5;
+        const slotDepth = 0.8;
+        const grooves = [];
+
+        // Top & Bottom slots
+        grooves.push({ x: 0, y: hh + 0.05, z: 0, sx: length + 0.2, sy: slotDepth, sz: slotWidth });
+        grooves.push({ x: 0, y: -hh - 0.05, z: 0, sx: length + 0.2, sy: slotDepth, sz: slotWidth });
+
+        // Side slots (1 for 2020, 2 for 2040)
+        const sideOffsets = heightY >= 36 ? [-10, 10] : [0];
+        sideOffsets.forEach((yo) => {
+          grooves.push({ x: 0, y: yo, z: hw + 0.05, sx: length + 0.2, sy: slotWidth, sz: slotDepth });
+          grooves.push({ x: 0, y: yo, z: -hw - 0.05, sx: length + 0.2, sy: slotWidth, sz: slotDepth });
+        });
+
+        grooves.forEach((g) => {
+          const m = new THREE.Mesh(new THREE.BoxGeometry(g.sx, g.sy, g.sz), materials.aluDarkSlot);
+          m.position.set(g.x, g.y, g.z);
+          group.add(m);
+        });
+
+        // End bore holes (dark circles on both ends)
+        const boreOffsets = heightY >= 36 ? [-10, 10] : [0];
+        boreOffsets.forEach((yo) => {
+          [-length / 2 - 0.15, length / 2 + 0.15].forEach((xo) => {
+            const bore = new THREE.Mesh(
+              new THREE.CylinderGeometry(2.6, 2.6, 0.5, 16),
+              materials.aluDarkSlot
+            );
+            bore.rotation.z = Math.PI / 2;
+            bore.position.set(xo, yo, 0);
+            group.add(bore);
+          });
+        });
+
+        return group;
+      }
+
+      // Create GT2 Flanged Pulley (rotatable around Y axis)
+      function createGT2Pulley(outerRadius, height) {
+        const g = new THREE.Group();
+        const flangeH = 1.6;
+        const toothR = outerRadius * 0.78;
+
+        const topFlange = new THREE.Mesh(
+          new THREE.CylinderGeometry(outerRadius, outerRadius, flangeH, 24),
+          materials.pulleySilver
+        );
+        topFlange.position.y = height / 2 - flangeH / 2;
+        topFlange.castShadow = true;
+
+        const botFlange = new THREE.Mesh(
+          new THREE.CylinderGeometry(outerRadius, outerRadius, flangeH, 24),
+          materials.pulleySilver
+        );
+        botFlange.position.y = -height / 2 + flangeH / 2;
+
+        const core = new THREE.Mesh(
+          new THREE.CylinderGeometry(toothR, toothR, height - flangeH * 1.5, 20),
+          materials.beltBlack
+        );
+
+        const shaft = new THREE.Mesh(
+          new THREE.CylinderGeometry(2.5, 2.5, height + 4, 16),
+          materials.boltSteel
+        );
+
+        // Visual rotation tick on top flange so user sees pulley spinning!
+        const tick = new THREE.Mesh(
+          new THREE.BoxGeometry(outerRadius * 0.9, 0.8, 1.4),
+          materials.blackBase
+        );
+        tick.position.set(outerRadius * 0.35, height / 2 + 0.2, 0);
+
+        g.add(topFlange, botFlange, core, shaft, tick);
+        return g;
+      }
+
+      // Socket head cap bolt
+      function createBolt(radius, height) {
+        const g = new THREE.Group();
+        const head = new THREE.Mesh(
+          new THREE.CylinderGeometry(radius, radius, height, 14),
+          materials.boltSteel
+        );
+        const hex = new THREE.Mesh(
+          new THREE.CylinderGeometry(radius * 0.5, radius * 0.5, height + 0.4, 6),
+          materials.blackBase
+        );
+        g.add(head, hex);
+        return g;
+      }
+
+      // L-Angle Rack Support Rail (along X axis)
+      function createLAngleRail(length, legY, legZ, thick, flipZ) {
+        const g = new THREE.Group();
+        // Vertical wall
+        const vert = new THREE.Mesh(
+          new THREE.BoxGeometry(length, legY, thick),
+          materials.rackSteel
+        );
+        vert.position.set(0, -legY / 2, flipZ ? thick / 2 : -thick / 2);
+        vert.castShadow = true;
+        vert.receiveShadow = true;
+
+        // Horizontal top flange (pointing inward toward the gap so pallet rests on it)
+        const horiz = new THREE.Mesh(
+          new THREE.BoxGeometry(length, thick, legZ),
+          materials.rackSteel
+        );
+        horiz.position.set(0, -thick / 2, flipZ ? -legZ / 2 + thick : legZ / 2 - thick);
+        horiz.castShadow = true;
+        horiz.receiveShadow = true;
+
+        g.add(vert, horiz);
+        return g;
+      }
+
+      // =========================================================================
+      // 4. BUILD THE 3-STAGE TELESCOPIC FORK ASSEMBLY
+      // =========================================================================
+
+      // Root group that moves vertically on Z-axis lift (0..14 mm)
+      const forkLiftAssembly = new THREE.Group();
+      scene.add(forkLiftAssembly);
+
+      // --- STAGE 0: FIXED BASE FRAME (Khung đế cố định) ---
+      const stage0Group = new THREE.Group();
+      forkLiftAssembly.add(stage0Group);
+
+      const BASE_LEN = 310;
+      const BASE_OUTER_W = 156;
+      const RAIL_Z_OFFSET = 68; // centers of two 2040 rails -> inner gap = 116 mm
+
+      // Black base plate
+      const basePlate = new THREE.Mesh(
+        new THREE.BoxGeometry(BASE_LEN, 6, BASE_OUTER_W),
+        materials.blackBase
+      );
+      basePlate.position.set(0, 3, 0);
+      basePlate.castShadow = true;
+      basePlate.receiveShadow = true;
+      stage0Group.add(basePlate);
+
+      // Sub-rail reinforcing beam underneath
+      const underBeam = new THREE.Mesh(
+        new THREE.BoxGeometry(BASE_LEN - 40, 8, BASE_OUTER_W - 14),
+        materials.blackBase
+      );
+      underBeam.position.set(12, -4, 0);
+      underBeam.castShadow = true;
+      stage0Group.add(underBeam);
+
+      // Two 2040 side aluminum extrusions
+      const leftOuterRail = createAluminumExtrusion(BASE_LEN, 20, 40);
+      leftOuterRail.position.set(0, 26, -RAIL_Z_OFFSET);
+      stage0Group.add(leftOuterRail);
+
+      const rightOuterRail = createAluminumExtrusion(BASE_LEN, 20, 40);
+      rightOuterRail.position.set(0, 26, RAIL_Z_OFFSET);
+      stage0Group.add(rightOuterRail);
+
+      // Inner guide bolts on the 2040 extrusions
+      [-115, -95, 95, 115].forEach((bx) => {
+        [-1, 1].forEach((side) => {
+          const b = createBolt(3.2, 3);
+          b.rotation.x = Math.PI / 2;
+          b.position.set(bx, 24, side * (RAIL_Z_OFFSET - 10.5));
+          stage0Group.add(b);
+        });
+      });
+
+      // NEMA 17 Stepper Motor mounted underneath near -X end
+      const nemaGroup = new THREE.Group();
+      nemaGroup.position.set(-120, -24, 0);
+      const nemaTop = new THREE.Mesh(new THREE.BoxGeometry(42, 10, 42), materials.motorBlack);
+      nemaTop.position.y = 19;
+      const nemaMid = new THREE.Mesh(new THREE.BoxGeometry(41.5, 22, 41.5), materials.motorSilver);
+      nemaMid.position.y = 3;
+      const nemaBot = new THREE.Mesh(new THREE.BoxGeometry(42, 14, 42), materials.motorBlack);
+      nemaBot.position.y = -15;
+      nemaTop.castShadow = true;
+      nemaMid.castShadow = true;
+      nemaBot.castShadow = true;
+      nemaGroup.add(nemaTop, nemaMid, nemaBot);
+      stage0Group.add(nemaGroup);
+
+      // Stage-0 Drive Pulley (on NEMA 17 shaft) & Far Idler Pulley
+      const drivePulley = createGT2Pulley(9.5, 11);
+      drivePulley.position.set(-120, 12.5, 0);
+      stage0Group.add(drivePulley);
+
+      const baseIdlerPulley = createGT2Pulley(8.5, 11);
+      baseIdlerPulley.position.set(125, 12.5, 0);
+      stage0Group.add(baseIdlerPulley);
+
+      // Stage-0 GT2 Timing Belt Loop
+      const baseBeltLen = 245;
+      [-7.5, 7.5].forEach((bz) => {
+        const strand = new THREE.Mesh(
+          new THREE.BoxGeometry(baseBeltLen, 6, 1.8),
+          materials.beltBlack
+        );
+        strand.position.set(2.5, 12.5, bz);
+        stage0Group.add(strand);
+      });
+
+      // Blue Inductive Homing Sensor near NEMA 17 (visible in reference CAD!)
+      const sensorGroup = new THREE.Group();
+      sensorGroup.position.set(-122, 10, -24);
+      const sensorBody = new THREE.Mesh(
+        new THREE.CylinderGeometry(4.2, 4.2, 8, 16),
+        materials.boltSteel
+      );
+      const sensorCap = new THREE.Mesh(
+        new THREE.CylinderGeometry(4.4, 4.4, 3.2, 16),
+        materials.sensorBlue
+      );
+      sensorCap.position.y = 5.2;
+      sensorGroup.add(sensorBody, sensorCap);
+      stage0Group.add(sensorGroup);
+
+      // Small mounting bolts around motor plate
+      [[-132, -16], [-132, 16], [-108, -16], [-108, 16], [-125, 34]].forEach(([bx, bz]) => {
+        const mb = createBolt(2.4, 2.2);
+        mb.position.set(bx, 7, bz);
+        stage0Group.add(mb);
+      });
+
+      // --- STAGE 1: MIDDLE INTERMEDIATE SLIDE (Tầng trượt trung gian - Tấm màu xanh lam) ---
+      const stage1Group = new THREE.Group();
+      forkLiftAssembly.add(stage1Group);
+
+      const MID_LEN = 250;
+      const MID_W = 108;
+      const STAGE1_BASE_Y = 26;
+
+      // Teal-blue intermediate plate
+      const tealPlate = new THREE.Mesh(
+        new THREE.BoxGeometry(MID_LEN, 6, MID_W),
+        materials.tealPlate
+      );
+      tealPlate.position.set(0, STAGE1_BASE_Y, 0);
+      tealPlate.castShadow = true;
+      tealPlate.receiveShadow = true;
+      stage1Group.add(tealPlate);
+
+      // Side guide blocks engaging the 2040 outer extrusions
+      [-80, 80].forEach((gx) => {
+        [-1, 1].forEach((side) => {
+          const block = new THREE.Mesh(
+            new THREE.BoxGeometry(28, 10, 6),
+            materials.blackBase
+          );
+          block.position.set(gx, STAGE1_BASE_Y, side * (MID_W / 2 + 2.5));
+          stage1Group.add(block);
+        });
+      });
+
+      // Central 2020 Aluminum Extrusion mounted on top of teal plate
+      const centerExtrusion = createAluminumExtrusion(MID_LEN - 10, 20, 20);
+      centerExtrusion.position.set(0, STAGE1_BASE_Y + 13, 0);
+      stage1Group.add(centerExtrusion);
+
+      // 4 Stage-2 Flanged Idler Pulleys at corners of teal plate (bidirectional dual-belt sync!)
+      const stage1Pulleys = [];
+      const pulleyPositions = [
+        [-MID_LEN / 2 + 12, -MID_W / 2 + 11],
+        [MID_LEN / 2 - 12, -MID_W / 2 + 11],
+        [-MID_LEN / 2 + 12, MID_W / 2 - 11],
+        [MID_LEN / 2 - 12, MID_W / 2 - 11]
+      ];
+      pulleyPositions.forEach(([px, pz]) => {
+        const p = createGT2Pulley(7.2, 9);
+        p.position.set(px, STAGE1_BASE_Y + 9.5, pz);
+        stage1Group.add(p);
+        stage1Pulleys.push(p);
+
+        // Under-plate bolt pin
+        const pin = new THREE.Mesh(
+          new THREE.CylinderGeometry(2.2, 2.2, 10, 12),
+          materials.boltSteel
+        );
+        pin.position.set(px, STAGE1_BASE_Y - 5, pz);
+        stage1Group.add(pin);
+      });
+
+      // Stage-2 Synchronous Timing Belts running along both left & right edges of teal plate
+      const midBeltLen = MID_LEN - 24;
+      [-MID_W / 2 + 11, MID_W / 2 - 11].forEach((edgeZ) => {
+        [-5.8, 5.8].forEach((dz) => {
+          const bStrand = new THREE.Mesh(
+            new THREE.BoxGeometry(midBeltLen, 5.5, 1.6),
+            materials.beltBlack
+          );
+          bStrand.position.set(0, STAGE1_BASE_Y + 9.5, edgeZ + dz);
+          stage1Group.add(bStrand);
+        });
+      });
+
+      // Fasteners on teal plate
+      [-85, -35, 35, 85].forEach((bx) => {
+        [-26, 26].forEach((bz) => {
+          const tb = createBolt(2.4, 2);
+          tb.position.set(bx, STAGE1_BASE_Y + 3.8, bz);
+          stage1Group.add(tb);
+        });
+      });
+
+      // --- STAGE 2: TOP LIFTING FORK TABLE (Bàn nâng trên cùng - Rộng 100 mm) ---
+      const stage2Group = new THREE.Group();
+      forkLiftAssembly.add(stage2Group);
+
+      const TOP_LEN = 176;
+      const TOP_W = 100; // Exact 100 mm from spec ("Bàn 100 mm")
+      const STAGE2_BASE_Y = 55; // Top surface at Y = 58 mm when lift = 0
+
+      // Linear slider carriage riding on central 2020 extrusion
+      const sliderCarriage = new THREE.Mesh(
+        new THREE.BoxGeometry(106, 12, 34),
+        materials.blackBase
+      );
+      sliderCarriage.position.set(0, STAGE2_BASE_Y - 9, 0);
+      sliderCarriage.castShadow = true;
+      stage2Group.add(sliderCarriage);
+
+      // Belt clamp blocks under top table
+      [-42, 42].forEach((cz) => {
+        const clamp = new THREE.Mesh(
+          new THREE.BoxGeometry(26, 12, 10),
+          materials.blackBase
+        );
+        clamp.position.set(0, STAGE2_BASE_Y - 9, cz);
+        stage2Group.add(clamp);
+      });
+
+      // Light gray-white Top Fork Plate (100 mm wide)
+      const topPlate = new THREE.Mesh(
+        new THREE.BoxGeometry(TOP_LEN, 6, TOP_W),
+        materials.topPlate
+      );
+      topPlate.position.set(0, STAGE2_BASE_Y, 0);
+      topPlate.castShadow = true;
+      topPlate.receiveShadow = true;
+      stage2Group.add(topPlate);
+
+      // Exact cutout pattern from the user's CAD image:
+      // 4 dark rectangular slots + 2 circular holes + 4 countersunk screws
+      [[-32, -24], [-32, 24], [32, -24], [32, 24]].forEach(([sx, sz]) => {
+        const slot = new THREE.Mesh(
+          new THREE.BoxGeometry(13, 6.4, 11),
+          materials.blackBase
+        );
+        slot.position.set(sx, STAGE2_BASE_Y, sz);
+        stage2Group.add(slot);
+      });
+
+      [-26, 26].forEach((hx) => {
+        const hole = new THREE.Mesh(
+          new THREE.CylinderGeometry(6.5, 6.5, 6.4, 20),
+          materials.blackBase
+        );
+        hole.position.set(hx, STAGE2_BASE_Y, 0);
+        stage2Group.add(hole);
+      });
+
+      [[-58, 0], [58, 0], [0, -34], [0, 34]].forEach(([bx, bz]) => {
+        const screw = createBolt(2.6, 1.4);
+        screw.position.set(bx, STAGE2_BASE_Y + 3.2, bz);
+        stage2Group.add(screw);
+      });
+
+      // =========================================================================
+      // 5. BIDIRECTIONAL RACK SUPPORT RAILS (Kệ Phải & Kệ Trái — Khe 150 mm)
+      // =========================================================================
+      const racksGroup = new THREE.Group();
+      scene.add(racksGroup);
+
+      // In Approach Position (lift = 0), top of fork table is at Y = 58 mm.
+      // Lift of 14 mm lifts pallet by 8 mm => pallet underside rests at Y = 58 + 6 = 64 mm!
+      const PALLET_REST_Y = 64;
+      const RACK_GAP_Z = 150; // Exact "Khe 150 mm"
+      const RACK_X_CENTER = 250; // Clean 25 mm aisle clearance from 310 mm base
+      const RACK_RAIL_LEN = 140;
+
+      function buildRackPair(centerX) {
+        const g = new THREE.Group();
+        g.position.set(centerX, PALLET_REST_Y, 0);
+
+        // Front & Back L-angle rails spaced 150 mm apart (inner face to inner face)
+        // Each rail horizontal top flange supports 15 mm of the 180 mm wide pallet
+        const railNegZ = createLAngleRail(RACK_RAIL_LEN, 22, 18, 4, false);
+        railNegZ.position.set(0, 0, -(RACK_GAP_Z / 2 + 18));
+        // Wait: make sure inner clear gap between vertical/flange edges is 150 mm
+        // Re-align precisely: flange extends from -75 to -93 (width 18), vertical wall at -93
+        railNegZ.position.set(0, 0, -(RACK_GAP_Z / 2 + 14));
+
+        const railPosZ = createLAngleRail(RACK_RAIL_LEN, 22, 18, 4, true);
+        railPosZ.position.set(0, 0, RACK_GAP_Z / 2 + 14);
+
+        g.add(railNegZ, railPosZ);
+        return g;
+      }
+
+      const rightRack = buildRackPair(RACK_X_CENTER);
+      const leftRack = buildRackPair(-RACK_X_CENTER);
+      racksGroup.add(rightRack, leftRack);
+
+      // =========================================================================
+      // 6. PALLET (180 × 120 × 6 mm) & TOGGLEABLE CARGO BOX
+      // =========================================================================
+      const palletGroup = new THREE.Group();
+      scene.add(palletGroup);
+
+      // Pallet: 120 mm along fork travel (X), 180 mm spanning across the 150 mm gap (Z), 6 mm thick (Y)
+      const PALLET_X = 120;
+      const PALLET_Z = 180;
+      const PALLET_H = 6;
+
+      const palletMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(PALLET_X, PALLET_H, PALLET_Z),
+        materials.palletWood
+      );
+      palletMesh.position.y = PALLET_H / 2;
+      palletMesh.castShadow = true;
+      palletMesh.receiveShadow = true;
+      palletGroup.add(palletMesh);
+
+      // Subtle bevel edge trim on pallet
+      const palletEdge = new THREE.LineSegments(
+        new THREE.EdgesGeometry(new THREE.BoxGeometry(PALLET_X, PALLET_H, PALLET_Z)),
+        new THREE.LineBasicMaterial({ color: 0x6e4a27, transparent: true, opacity: 0.45 })
+      );
+      palletEdge.position.y = PALLET_H / 2;
+      palletGroup.add(palletEdge);
+
+      // Toggleable Cargo Box resting on top of the pallet
+      const cargoGroup = new THREE.Group();
+      cargoGroup.position.y = PALLET_H;
+      const boxW = 100, boxH = 76, boxD = 148;
+      const cargoBoxMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(boxW, boxH, boxD),
+        materials.cargoBox
+      );
+      cargoBoxMesh.position.y = boxH / 2;
+      cargoBoxMesh.castShadow = true;
+      cargoBoxMesh.receiveShadow = true;
+
+      const tapeMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(boxW + 0.6, 0.8, 22),
+        materials.cargoTape
+      );
+      tapeMesh.position.y = boxH + 0.2;
+
+      const boxEdges = new THREE.LineSegments(
+        new THREE.EdgesGeometry(new THREE.BoxGeometry(boxW, boxH, boxD)),
+        new THREE.LineBasicMaterial({ color: 0x8a6437, transparent: true, opacity: 0.5 })
+      );
+      boxEdges.position.y = boxH / 2;
+
+      cargoGroup.add(cargoBoxMesh, tapeMesh, boxEdges);
+      cargoGroup.visible = false; // Hidden by default to match "Ẩn hộp hàng để thấy mặt tiếp xúc"
+      palletGroup.add(cargoGroup);
+
+      // =========================================================================
+      // 7. 3D DIMENSION CALLOUTS (Projected HTML badges anchored to 3D points)
+      // =========================================================================
+      const dimLayer = document.getElementById('dim-labels-layer');
+      const dimSpecs = [
+        { id: 'dim-table', text: 'Bàn 100 mm', getPos: () => new THREE.Vector3(state.strokePct * 2.24 - 45, 76 + state.liftMm + state.explodePct * 0.88, -32) },
+        { id: 'dim-gap', text: 'Khe 150 mm', getPos: () => new THREE.Vector3(RACK_X_CENTER + 15, PALLET_REST_Y - 26, 82) },
+        { id: 'dim-pallet', text: 'Pallet 180×120×6', getPos: () => new THREE.Vector3(palletGroup.position.x + 15, palletGroup.position.y + 34, -45) },
+        { id: 'dim-motor', text: 'NEMA 17 + GT2', getPos: () => new THREE.Vector3(-120, -42 + state.liftMm, 26) }
+      ];
+
+      const dimElements = dimSpecs.map((spec) => {
+        const el = document.createElement('div');
+        el.className = 'dim-label';
+        el.textContent = spec.text;
+        dimLayer.appendChild(el);
+        return { spec, el };
+      });
+
+      // =========================================================================
+      // 8. STATE & BIDIRECTIONAL KINEMATICS ENGINE
+      // =========================================================================
+      const state = {
+        strokePct: 100,       // -100 (Left) to +100 (Right)
+        liftMm: 14,           // 0 to 14 mm
+        explodePct: 0,        // 0 to 100%
+        showBox: false,
+        showRacks: true,
+        showDims: true,
+        wireframe: false,
+        autoCycle: false,
+        cycleTime: 0,
+        palletHomeSide: 1,    // +1 = Right Rack, -1 = Left Rack
+        palletCarried: true   // Whether pallet is currently lifted by fork
+      };
+
+      const MAX_STAGE1_STROKE = 112; // mm
+      const MAX_STAGE2_STROKE = 224; // mm (1:2 ratio!)
+      const CONTACT_LIFT_MM = 6;     // Fork touches pallet underside at 6 mm
+
+      // UI References
+      const sliderStroke = document.getElementById('slider-stroke');
+      const sliderLift = document.getElementById('slider-lift');
+      const sliderExplode = document.getElementById('slider-explode');
+      const valStroke = document.getElementById('val-stroke');
+      const valLift = document.getElementById('val-lift');
+      const valExplode = document.getElementById('val-explode');
+      const subtitleStatus = document.getElementById('subtitle-status');
+      const telemetryLift = document.getElementById('telemetry-lift');
+      const telemetryStages = document.getElementById('telemetry-stages');
+      const cycleBadge = document.getElementById('cycle-badge');
+      const labelAutoCycle = document.getElementById('label-auto-cycle');
+      const iconPlay = document.getElementById('icon-play');
+
+      function updateKinematics() {
+        const sNorm = state.strokePct / 100; // -1 .. +1
+        const s1X = sNorm * MAX_STAGE1_STROKE;
+        const s2X = sNorm * MAX_STAGE2_STROKE;
+        const exp = state.explodePct / 100;
+
+        // Vertical lift of entire fork assembly
+        forkLiftAssembly.position.y = state.liftMm;
+
+        // Stage 1 (Teal intermediate) moves 1x
+        stage1Group.position.x = s1X;
+        stage1Group.position.y = exp * 42;
+
+        // Stage 2 (White top table) moves 2x (true 1:2 telescopic ratio)
+        stage2Group.position.x = s2X;
+        stage2Group.position.y = exp * 88;
+
+        // Rotate pulleys proportionally to linear belt travel
+        const driveAngle = -s1X / 9.5;
+        drivePulley.rotation.y = driveAngle;
+        baseIdlerPulley.rotation.y = driveAngle;
+        const stage2Angle = -(s2X - s1X) / 7.2;
+        stage1Pulleys.forEach((p) => { p.rotation.y = stage2Angle; });
+
+        // Pallet physics: if fork is underneath pallet and lifted > 6 mm, fork carries pallet!
+        const forkUnderPallet = Math.abs(s2X - palletGroup.position.x) < 55;
+        if (state.liftMm > CONTACT_LIFT_MM && (state.palletCarried || forkUnderPallet)) {
+          state.palletCarried = true;
+          palletGroup.position.x = s2X + (state.palletHomeSide * 26);
+          palletGroup.position.y = PALLET_REST_Y + (state.liftMm - CONTACT_LIFT_MM) + exp * 115;
+        } else {
+          if (state.palletCarried && state.liftMm <= CONTACT_LIFT_MM) {
+            // Set pallet down on whichever rack it's over (or keep at current X if mid-aisle)
+            if (s2X > 180) {
+              palletGroup.position.x = RACK_X_CENTER;
+              state.palletHomeSide = 1;
+            } else if (s2X < -180) {
+              palletGroup.position.x = -RACK_X_CENTER;
+              state.palletHomeSide = -1;
+            }
+            state.palletCarried = false;
+          }
+          palletGroup.position.y = PALLET_REST_Y + exp * 115;
+        }
+
+        // Visibility toggles
+        cargoGroup.visible = state.showBox;
+        racksGroup.visible = state.showRacks;
+
+        // Update UI readouts
+        const sign2 = s2X > 0.5 ? '+' : '';
+        const sign1 = s1X > 0.5 ? '+' : '';
+        valStroke.textContent = `${sign2}${Math.round(s2X)} mm`;
+        valLift.textContent = `${state.liftMm.toFixed(1)} mm`;
+        valExplode.textContent = `${Math.round(state.explodePct)}%`;
+
+        const palletLiftMm = state.palletCarried ? Math.max(0, state.liftMm - CONTACT_LIFT_MM) : 0;
+        let dirLabel = 'Vị trí giữa (Home)';
+        if (state.strokePct > 5) dirLabel = `Vươn phải (+${Math.round(state.strokePct)}%)`;
+        else if (state.strokePct < -5) dirLabel = `Vươn trái (${Math.round(state.strokePct)}%)`;
+
+        const boxNote = state.showBox ? 'Đang hiện hộp hàng' : 'Ẩn hộp hàng để thấy mặt tiếp xúc';
+        subtitleStatus.textContent = `Tầng 2 · ${dirLabel} · Pallet nâng ${palletLiftMm.toFixed(0)} mm · ${boxNote}`;
+        telemetryLift.textContent = `Nâng ${state.liftMm.toFixed(0)} mm (Pallet +${palletLiftMm.toFixed(0)} mm)`;
+        telemetryStages.textContent = `Tầng 1: ${sign1}${Math.round(s1X)} mm · Tầng 2: ${sign2}${Math.round(s2X)} mm`;
+      }
+
+      // =========================================================================
+      // 9. AUTO BIDIRECTIONAL CYCLE ANIMATION (Right -> Pick -> Center -> Left -> Place -> Home)
+      // =========================================================================
+      function stepAutoCycle(dt) {
+        // Total cycle duration: 12 seconds
+        const T = 12.0;
+        state.cycleTime = (state.cycleTime + dt) % T;
+        const t = state.cycleTime;
+
+        // Smoothstep helper
+        const smooth = (a, b, x) => {
+          const u = Math.max(0, Math.min(1, (x - a) / (b - a)));
+          return u * u * (3 - 2 * u);
+        };
+
+        // Start with pallet on Right Rack at t=0
+        if (t < 1.5) {
+          // 0.0 - 1.5s: Extend Right (0 -> +100%) at approach height (Z=0)
+          state.liftMm = 0;
+          state.strokePct = smooth(0, 1.5, t) * 100;
+          if (t < 0.1) { state.palletCarried = false; palletGroup.position.x = RACK_X_CENTER; }
+        } else if (t < 2.7) {
+          // 1.5 - 2.7s: Lift Z (0 -> 14 mm) to pick pallet (+8 mm)
+          state.strokePct = 100;
+          state.liftMm = smooth(1.5, 2.7, t) * 14;
+        } else if (t < 5.7) {
+          // 2.7 - 5.7s: Slide all the way across from Right (+100%) through Center to Left (-100%)!
+          state.liftMm = 14;
+          state.strokePct = 100 - smooth(2.7, 5.7, t) * 200;
+        } else if (t < 6.9) {
+          // 5.7 - 6.9s: Lower Z (14 -> 0 mm) to place pallet on Left Rack
+          state.strokePct = -100;
+          state.liftMm = 14 * (1 - smooth(5.7, 6.9, t));
+        } else if (t < 8.1) {
+          // 6.9 - 8.1s: Pause / Retract slightly then re-pick from Left to bring back Right
+          state.strokePct = -100;
+          state.liftMm = smooth(7.1, 8.1, t) * 14;
+        } else if (t < 10.8) {
+          // 8.1 - 10.8s: Carry pallet back from Left (-100%) to Right (+100%)
+          state.liftMm = 14;
+          state.strokePct = -100 + smooth(8.1, 10.8, t) * 200;
+        } else {
+          // 10.8 - 12.0s: Lower pallet on Right Rack and retract to Home
+          state.liftMm = 14 * (1 - smooth(10.8, 11.4, t));
+          state.strokePct = 100 * (1 - smooth(11.3, 12.0, t));
+        }
+
+        sliderStroke.value = state.strokePct;
+        sliderLift.value = state.liftMm;
+        updateKinematics();
+      }
+
+      // Smooth one-shot transition for preset buttons
+      let targetAnim = null;
+      function animateTo(targetStroke, targetLift) {
+        stopAutoCycle();
+        targetAnim = {
+          startStroke: state.strokePct,
+          startLift: state.liftMm,
+          endStroke: targetStroke,
+          endLift: targetLift,
+          elapsed: 0,
+          duration: 0.65
+        };
+      }
+
+      function stopAutoCycle() {
+        state.autoCycle = false;
+        cycleBadge.textContent = 'Thủ công';
+        cycleBadge.className = 'text-[10px] font-mono-tech px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-medium';
+        labelAutoCycle.textContent = 'Chạy chu trình 2 chiều tự động';
+        iconPlay.innerHTML = '<path d="M8 5v14l11-7z"/>';
+      }
+
+      // =========================================================================
+      // 10. CUSTOM SMOOTH ORBIT / PAN / ZOOM CAMERA CONTROLLER
+      // =========================================================================
+      const camCtrl = {
+        theta: -0.74,      // Azimuth matching reference CAD angle
+        phi: 1.04,         // Elevation
+        radius: 820,
+        target: new THREE.Vector3(105, 18, 0),
+        destTheta: -0.74,
+        destPhi: 1.04,
+        destRadius: 820,
+        destTarget: new THREE.Vector3(105, 18, 0),
+        isDragging: false,
+        dragMode: 'orbit',
+        lastX: 0,
+        lastY: 0,
+        pinchDist: 0
+      };
+
+      function setCameraPreset(theta, phi, radius, tx, ty, tz, activeBtnId) {
+        camCtrl.destTheta = theta;
+        camCtrl.destPhi = phi;
+        camCtrl.destRadius = radius;
+        camCtrl.destTarget.set(tx, ty, tz);
+
+        ['cam-iso', 'cam-front', 'cam-side', 'cam-top'].forEach((id) => {
+          const btn = document.getElementById(id);
+          if (id === activeBtnId) {
+            btn.className = 'bg-slate-900 text-white text-[11px] font-medium py-1.5 rounded-lg transition';
+          } else {
+            btn.className = 'bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-medium py-1.5 rounded-lg transition';
+          }
+        });
+      }
+
+      function updateCameraTransform() {
+        const lerp = 0.14;
+        camCtrl.theta += (camCtrl.destTheta - camCtrl.theta) * lerp;
+        camCtrl.phi += (camCtrl.destPhi - camCtrl.phi) * lerp;
+        camCtrl.radius += (camCtrl.destRadius - camCtrl.radius) * lerp;
+        camCtrl.target.lerp(camCtrl.destTarget, lerp);
+
+        const sinPhi = Math.sin(camCtrl.phi);
+        camera.position.set(
+          camCtrl.target.x + camCtrl.radius * sinPhi * Math.sin(camCtrl.theta),
+          camCtrl.target.y + camCtrl.radius * Math.cos(camCtrl.phi),
+          camCtrl.target.z + camCtrl.radius * sinPhi * Math.cos(camCtrl.theta)
+        );
+        camera.lookAt(camCtrl.target);
+      }
+
+      // Pointer & Wheel events for Orbit/Pan/Zoom
+      canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+      canvas.addEventListener('mousedown', (e) => {
+        camCtrl.isDragging = true;
+        camCtrl.dragMode = (e.button === 2 || e.shiftKey) ? 'pan' : 'orbit';
+        camCtrl.lastX = e.clientX;
+        camCtrl.lastY = e.clientY;
+      });
+
+      window.addEventListener('mousemove', (e) => {
+        if (!camCtrl.isDragging) return;
+        const dx = e.clientX - camCtrl.lastX;
+        const dy = e.clientY - camCtrl.lastY;
+        camCtrl.lastX = e.clientX;
+        camCtrl.lastY = e.clientY;
+
+        if (camCtrl.dragMode === 'orbit') {
+          camCtrl.destTheta -= dx * 0.007;
+          camCtrl.destPhi = Math.max(0.12, Math.min(Math.PI - 0.12, camCtrl.destPhi - dy * 0.007));
+        } else {
+          const panScale = camCtrl.destRadius * 0.0014;
+          const forward = new THREE.Vector3();
+          camera.getWorldDirection(forward);
+          const right = new THREE.Vector3().crossVectors(forward, camera.up).normalize();
+          const up = new THREE.Vector3().crossVectors(right, forward).normalize();
+          camCtrl.destTarget.addScaledVector(right, -dx * panScale);
+          camCtrl.destTarget.addScaledVector(up, dy * panScale);
+        }
+      });
+
+      window.addEventListener('mouseup', () => { camCtrl.isDragging = false; });
+
+      canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        camCtrl.destRadius = Math.max(240, Math.min(1400, camCtrl.destRadius + e.deltaY * 0.45));
+      }, { passive: false });
+
+      // Touch controls (1 finger orbit, 2 finger pinch zoom)
+      canvas.addEventListener('touchstart', (e) => {
+        if (e.touches.length === 1) {
+          camCtrl.isDragging = true;
+          camCtrl.dragMode = 'orbit';
+          camCtrl.lastX = e.touches[0].clientX;
+          camCtrl.lastY = e.touches[0].clientY;
+        } else if (e.touches.length === 2) {
+          camCtrl.isDragging = false;
+          const dx = e.touches[0].clientX - e.touches[1].clientX;
+          const dy = e.touches[0].clientY - e.touches[1].clientY;
+          camCtrl.pinchDist = Math.hypot(dx, dy);
+        }
+      }, { passive: true });
+
+      canvas.addEventListener('touchmove', (e) => {
+        if (e.touches.length === 1 && camCtrl.isDragging) {
+          const dx = e.touches[0].clientX - camCtrl.lastX;
+          const dy = e.touches[0].clientY - camCtrl.lastY;
+          camCtrl.lastX = e.touches[0].clientX;
+          camCtrl.lastY = e.touches[0].clientY;
+          camCtrl.destTheta -= dx * 0.008;
+          camCtrl.destPhi = Math.max(0.12, Math.min(Math.PI - 0.12, camCtrl.destPhi - dy * 0.008));
+        } else if (e.touches.length === 2) {
+          const dx = e.touches[0].clientX - e.touches[1].clientX;
+          const dy = e.touches[0].clientY - e.touches[1].clientY;
+          const dist = Math.hypot(dx, dy);
+          if (camCtrl.pinchDist > 0) {
+            camCtrl.destRadius = Math.max(240, Math.min(1400, camCtrl.destRadius - (dist - camCtrl.pinchDist) * 1.8));
+          }
+          camCtrl.pinchDist = dist;
+        }
+      }, { passive: true });
+
+      canvas.addEventListener('touchend', () => {
+        camCtrl.isDragging = false;
+        camCtrl.pinchDist = 0;
+      });
+
+      // =========================================================================
+      // 11. WIRE UP ALL UI CONTROLS
+      // =========================================================================
+      sliderStroke.addEventListener('input', () => {
+        stopAutoCycle();
+        targetAnim = null;
+        state.strokePct = parseFloat(sliderStroke.value);
+        updateKinematics();
+      });
+
+      sliderLift.addEventListener('input', () => {
+        stopAutoCycle();
+        targetAnim = null;
+        state.liftMm = parseFloat(sliderLift.value);
+        updateKinematics();
+      });
+
+      sliderExplode.addEventListener('input', () => {
+        state.explodePct = parseFloat(sliderExplode.value);
+        updateKinematics();
+      });
+
+      document.getElementById('btn-auto-cycle').addEventListener('click', () => {
+        targetAnim = null;
+        state.autoCycle = !state.autoCycle;
+        if (state.autoCycle) {
+          state.cycleTime = 0;
+          state.explodePct = 0;
+          sliderExplode.value = 0;
+          cycleBadge.textContent = 'Đang chạy';
+          cycleBadge.className = 'text-[10px] font-mono-tech px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-semibold';
+          labelAutoCycle.textContent = 'Tạm dừng chu trình';
+          iconPlay.innerHTML = '<path d="M6 5h4v14H6zm8 0h4v14h-4z"/>';
+        } else {
+          stopAutoCycle();
+        }
+      });
+
+      document.getElementById('btn-go-left').addEventListener('click', () => animateTo(-100, state.liftMm));
+      document.getElementById('btn-go-right').addEventListener('click', () => animateTo(100, state.liftMm));
+      document.getElementById('btn-go-home').addEventListener('click', () => animateTo(0, state.liftMm));
+      document.getElementById('btn-ref-pose').addEventListener('click', () => {
+        state.explodePct = 0;
+        sliderExplode.value = 0;
+        state.palletCarried = true;
+        palletGroup.position.x = RACK_X_CENTER;
+        animateTo(100, 14);
+        setCameraPreset(-0.74, 1.04, 820, 105, 18, 0, 'cam-iso');
+      });
+
+      document.getElementById('chk-box').addEventListener('change', (e) => {
+        state.showBox = e.target.checked;
+        updateKinematics();
+      });
+
+      document.getElementById('chk-racks').addEventListener('change', (e) => {
+        state.showRacks = e.target.checked;
+        updateKinematics();
+      });
+
+      document.getElementById('chk-dims').addEventListener('change', (e) => {
+        state.showDims = e.target.checked;
+        dimLayer.style.display = state.showDims ? 'block' : 'none';
+      });
+
+      document.getElementById('chk-wire').addEventListener('change', (e) => {
+        state.wireframe = e.target.checked;
+        allTrackedMaterials.forEach((m) => { m.wireframe = state.wireframe; });
+      });
+
+      document.getElementById('cam-iso').addEventListener('click', () => setCameraPreset(-0.74, 1.04, 820, 105, 18, 0, 'cam-iso'));
+      document.getElementById('cam-front').addEventListener('click', () => setCameraPreset(0, 1.48, 760, 0, 35, 0, 'cam-front'));
+      document.getElementById('cam-side').addEventListener('click', () => setCameraPreset(Math.PI / 2, 1.42, 620, 0, 35, 0, 'cam-side'));
+      document.getElementById('cam-top').addEventListener('click', () => setCameraPreset(0, 0.14, 780, 0, 20, 0, 'cam-top'));
+
+      // Panel collapse toggle (great for narrow mobile / Canvas side view)
+      const panel = document.getElementById('control-panel');
+      const toggleText = document.getElementById('toggle-panel-text');
+      let panelOpen = window.innerWidth >= 640;
+      function syncPanelVisibility() {
+        if (panelOpen) {
+          panel.classList.remove('opacity-0', 'pointer-events-none', 'translate-x-4');
+          toggleText.textContent = 'Ẩn điều khiển';
+        } else {
+          panel.classList.add('opacity-0', 'pointer-events-none', 'translate-x-4');
+          toggleText.textContent = 'Điều khiển';
+        }
+      }
+      syncPanelVisibility();
+      document.getElementById('btn-toggle-panel').addEventListener('click', () => {
+        panelOpen = !panelOpen;
+        syncPanelVisibility();
+      });
+
+      // =========================================================================
+      // 12. RESIZE & ANIMATION LOOP
+      // =========================================================================
+      function handleResize() {
+        const w = wrap.clientWidth || window.innerWidth;
+        const h = wrap.clientHeight || window.innerHeight;
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h, false);
+      }
+      window.addEventListener('resize', handleResize);
+      handleResize();
+
+      // Initialize pallet at Right Rack matching reference CAD pose
+      palletGroup.position.set(RACK_X_CENTER, PALLET_REST_Y + 8, 0);
+      updateKinematics();
+
+      let lastTime = performance.now();
+      const projVec = new THREE.Vector3();
+
+      function animate(now) {
+        requestAnimationFrame(animate);
+        const dt = Math.min((now - lastTime) / 1000, 0.05);
+        lastTime = now;
+
+        if (state.autoCycle) {
+          stepAutoCycle(dt);
+        } else if (targetAnim) {
+          targetAnim.elapsed += dt;
+          const u = Math.min(1, targetAnim.elapsed / targetAnim.duration);
+          const ease = u * u * (3 - 2 * u);
+          state.strokePct = targetAnim.startStroke + (targetAnim.endStroke - targetAnim.startStroke) * ease;
+          state.liftMm = targetAnim.startLift + (targetAnim.endLift - targetAnim.startLift) * ease;
+          sliderStroke.value = state.strokePct;
+          sliderLift.value = state.liftMm;
+          updateKinematics();
+          if (u >= 1) targetAnim = null;
+        }
+
+        updateCameraTransform();
+        renderer.render(scene, camera);
+
+        // Update 3D dimension callout screen positions
+        if (state.showDims) {
+          const w = wrap.clientWidth;
+          const h = wrap.clientHeight;
+          dimElements.forEach(({ spec, el }) => {
+            projVec.copy(spec.getPos()).project(camera);
+            if (projVec.z > 1) {
+              el.style.opacity = '0';
+            } else {
+              const sx = (projVec.x * 0.5 + 0.5) * w;
+              const sy = (-projVec.y * 0.5 + 0.5) * h;
+              el.style.left = `${sx}px`;
+              el.style.top = `${sy}px`;
+              el.style.opacity = '1';
+            }
+          });
+        }
+      }
+
+      requestAnimationFrame(animate);
+    })();
+  </script>
+</body>
+</html>
